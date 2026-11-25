@@ -212,6 +212,8 @@ Reads an HDTV file and returns DataFrame
 
 Available modes:
 - `:peak`: position, width and volume of fitted peaks
+- `:tot`: position, width and volume of total integrals
+- `:bg`: position, width and volume of background integrals
 - `:sub`: position, width and volume of background-subtracted integrals
 - `:param`: peak, region and background marker of fits (if available)
 
@@ -223,8 +225,8 @@ function readfits(file::AbstractString; mode::Symbol=:peak)
     document = readxml(file)
     fits = findall("//fit", document)
 
-    # Case 1: mode is :peak or :sub => pos, wid and vol
-    if mode in [:peak, :sub]
+    # Case 1: mode is :peak, :int, :sub or :bg => pos, wid and vol
+    if mode in [:peak, :tot, :bg, :sub]
         DF = DataFrame(
             ID    = Float64[],
             pos   = Measurement{Float64}[],
@@ -237,7 +239,11 @@ function readfits(file::AbstractString; mode::Symbol=:peak)
             # Select Type 
             if mode == :peak
                 peak_nodes = findall("peak", fit)
-            else
+            elseif mode == :tot
+                peak_nodes = findall("integral[@integraltype='tot']", fit)
+            elseif mode == :bg
+                peak_nodes = findall("integral[@integraltype='bg']", fit)
+            elseif mode == :sub
                 peak_nodes = findall("integral[@integraltype='sub']", fit)
             end
     
@@ -338,7 +344,7 @@ function readfits(file::AbstractString; mode::Symbol=:peak)
         end
         
     else
-        error("Mode must be :peak, :sub or :param")
+        error("Mode must be :peak, :tot, :bg, :sub or :param")
     end
     
     return DF
