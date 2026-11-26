@@ -220,6 +220,10 @@ Available modes:
 All returned values are calibrated if possible with uncalibrated values as a fallback.
 
 If uncertainties are present, the values are given as measurements.
+
+Parameters of the functions in `:param` can be read out with, e.g., `readfits(file, mode=:param)[1].bgFunc.bgParams` and similarly `readfits(file, mode=:param)[1].calibration.calParams`.
+
+Note that `bgFunc` does not take calibrated energy as its argument but instead the channelnumber.
 """
 function readfits(file::AbstractString; mode::Symbol=:peak)
     document = readxml(file)
@@ -281,7 +285,9 @@ function readfits(file::AbstractString; mode::Symbol=:peak)
             ID           = Float64[],
             peakMarker   = Vector{Float64}[],
             regionMarker = Tuple{Float64, Float64}[],
-            bgMarker     = Vector{Tuple{Float64, Float64}}[]
+            bgMarker     = Vector{Tuple{Float64, Float64}}[],
+            bgFunc       = Function[],
+            calibration  = Function[]
         )
 
         for (i,fit) in enumerate(fits)
@@ -290,10 +296,12 @@ function readfits(file::AbstractString; mode::Symbol=:peak)
                 ID           = [i],
                 peakMarker   = [[]],
                 regionMarker = (0.0, 0.0),
-                bgMarker     = [Tuple{Float64, Float64}[]]
+                bgMarker     = [Tuple{Float64, Float64}[]],
+                bgFunc       = Any[x -> x],
+                calibration  = Any[x -> x]
             )
 
-            # Pear Markers
+            # Peak Markers
             peak_nodes = findall("peakMarker", fit)
             if !isempty(peak_nodes)
                 for (j,peak_node) in enumerate(peak_nodes)
@@ -340,6 +348,25 @@ function readfits(file::AbstractString; mode::Symbol=:peak)
                 end
             end
 
+            #Calibration Function
+            spectrum_node = findfirst("spectrum", fit)
+            cal_str = spectrum_node["calibration"]
+            calParams = parse.(Float64, split(cal_str, ' '))
+            next_row[1, "calibration"] = (x -> evalpoly(x, calParams))
+
+            # Background Function
+            background_node = findfirst("background", fit)
+            params = findall("param", background_node)
+            bgParams = []
+            for param in params
+                value_node = findfirst("value", param)
+                error_node = findfirst("error", param)
+                value = !isnothing(value_node) ? parse(Float64, nodecontent(value_node)) : 0.0
+                error = !isnothing(error_node) ? parse(Float64, nodecontent(error_node)) : 0.0
+                push!(bgParams, measurement(value,error))
+            end
+            next_row[1, "bgFunc"] = (x -> evalpoly(x, bgParams))
+            
             append!(DF, next_row)
         end
         
